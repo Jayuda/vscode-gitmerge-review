@@ -2,7 +2,7 @@
   "name": "gitmerge-review",
   "displayName": "GitMerge Review",
   "description": "Review GitHub Pull Requests and GitLab Merge Requests with side-by-side diff and AI analysis",
-  "version": "0.1.28",
+  "version": "0.1.41",
   "publisher": "vneu",
   "icon": "resources/icon.png",
   "engines": {
@@ -74,6 +74,14 @@
       {
         "command": "gitmerge.setGitlabToken",
         "title": "GitMerge: Set GitLab Token"
+      },
+      {
+        "command": "gitmerge.setGeminiApiKey",
+        "title": "GitMerge: Set Gemini API Key"
+      },
+      {
+        "command": "gitmerge.setOpenaiApiKey",
+        "title": "GitMerge: Set OpenAI / Custom API Key"
       },
       {
         "command": "gitmerge.configure",
@@ -152,29 +160,52 @@
         },
         "gitmerge.aiModel": {
           "type": "string",
-          "default": "gpt-5.4",
+          "default": "auto",
           "enum": [
-            "gpt-5.4",
-            "gpt-4o",
+            "auto",
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.5-pro",
+            "gemini-3.0-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "claude-3-7-sonnet",
             "claude-3-5-sonnet",
+            "gpt-4o",
+            "gpt-4o-mini",
             "claude-code",
             "claude-code:sonnet",
-            "claude-code:opus"
+            "claude-code:opus",
+            "claude-code:haiku"
           ],
           "enumDescriptions": [
-            "GPT-5.4 via GitHub Copilot",
-            "GPT-4o via GitHub Copilot",
-            "Claude 3.5 Sonnet via GitHub Copilot",
-            "Claude Code CLI (default model)",
+            "Auto (Automatically use latest recommended Gemini model with multi-model fallback)",
+            "Gemini 3.5 Flash-Lite (Google Gemini 3.5 Flash Lite — Ultra-fast, high throughput)",
+            "Gemini 3.5 Flash (Google Gemini 3.5 Flash — Fast & intelligent)",
+            "Gemini 3.5 Pro (Google Gemini 3.5 Pro — Deep reasoning & code review)",
+            "Gemini 3.0 Flash (Google Gemini 3.0 Flash)",
+            "Gemini 2.5 Flash (Google Gemini 2.5 Flash)",
+            "Gemini 2.5 Pro (Google Gemini 2.5 Pro)",
+            "Claude 3.7 Sonnet (Language Model API)",
+            "Claude 3.5 Sonnet (Language Model API)",
+            "GPT-4o (Language Model API)",
+            "GPT-4o mini (Language Model API)",
+            "Claude Code CLI (default CLI model)",
             "Claude Code CLI — Sonnet",
-            "Claude Code CLI — Opus"
+            "Claude Code CLI — Opus",
+            "Claude Code CLI — Haiku"
           ],
-          "description": "AI model to use for code analysis. Copilot models require the GitHub Copilot extension; claude-code options require the Claude Code CLI installed and signed in."
+          "description": "AI model to use for code analysis. Supports Google Gemini API (Free), Language Model API, or Claude Code CLI."
         },
         "gitmerge.claudeCodePath": {
           "type": "string",
           "default": "claude",
           "description": "Path to the Claude Code CLI executable (change if 'claude' is not on PATH)"
+        },
+        "gitmerge.openaiBaseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "Base URL for OpenAI-compatible API (e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1)"
         },
         "gitmerge.aiLanguage": {
           "type": "string",

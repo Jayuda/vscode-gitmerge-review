@@ -150,6 +150,17 @@ export class MergeRequestPanel {
       case 'postComment':
         await this._postComment(message.body as string);
         break;
+      case 'setGeminiApiKey':
+        await vscode.commands.executeCommand('gitmerge.setGeminiApiKey');
+        break;
+      case 'setOpenaiApiKey':
+        await vscode.commands.executeCommand('gitmerge.setOpenaiApiKey');
+        break;
+      case 'openExternalUrl':
+        if (typeof message.url === 'string') {
+          vscode.env.openExternal(vscode.Uri.parse(message.url));
+        }
+        break;
     }
   }
 
@@ -162,6 +173,7 @@ export class MergeRequestPanel {
 
     try {
       await analyzeChanges(
+        this._context,
         this._mr,
         this._files,
         (chunk) => {
@@ -416,10 +428,22 @@ export class MergeRequestPanel {
     /* ── Empty diff ── */
     .empty-diff{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--vscode-descriptionForeground);gap:8px}
     /* ── Comment panel ── */
-    #comment-panel{flex-shrink:0;background:var(--vscode-sideBar-background);border-top:1px solid var(--vscode-panel-border);padding:8px 14px 10px;display:flex;flex-direction:column;gap:6px}
+    #comment-resize{height:5px;flex-shrink:0;cursor:ns-resize;background:transparent;border-top:1px solid var(--vscode-panel-border);transition:background .15s}
+    #comment-resize:hover,#comment-resize.dragging{background:var(--vscode-focusBorder)}
+    #comment-panel{flex-shrink:0;background:var(--vscode-sideBar-background);padding:6px 14px 10px;display:flex;flex-direction:column;gap:6px}
     #comment-panel-header{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700}
-    #comment-textarea{width:100%;resize:vertical;min-height:52px;max-height:160px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:var(--radius);padding:6px 8px;font-family:var(--vscode-font-family);font-size:12px;outline:none}
+    #comment-header-left{display:flex;align-items:center;gap:12px}
+    #comment-tabs{display:flex;align-items:center;gap:2px}
+    .comment-tab{background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);padding:3px 10px;border-radius:var(--radius);cursor:pointer;font-size:11px;font-weight:600}
+    .comment-tab:hover{color:var(--vscode-foreground)}
+    .comment-tab.active{background:var(--vscode-input-background);border-color:var(--vscode-input-border,var(--vscode-panel-border));color:var(--vscode-foreground)}
+    #comment-toolbar{display:flex;align-items:center;gap:2px}
+    .md-btn{background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);min-width:24px;padding:2px 6px;border-radius:var(--radius);cursor:pointer;font-size:11px;font-family:var(--vscode-editor-font-family,monospace)}
+    .md-btn:hover{background:var(--vscode-list-hoverBackground);color:var(--vscode-foreground)}
+    #comment-textarea{width:100%;resize:none;min-height:100px;max-height:60vh;overflow-y:auto;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:var(--radius);padding:8px 10px;font-family:var(--vscode-editor-font-family,monospace);font-size:12px;line-height:1.5;outline:none}
     #comment-textarea:focus{border-color:var(--vscode-focusBorder)}
+    #comment-preview{display:none;width:100%;min-height:100px;max-height:60vh;overflow-y:auto;background:var(--vscode-input-background);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:var(--radius);padding:8px 10px;font-size:12.5px;line-height:1.7}
+    #comment-preview .preview-empty{color:var(--vscode-descriptionForeground);font-style:italic}
     #comment-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px}
     #comment-status{font-size:11px;color:var(--vscode-descriptionForeground)}
     #btn-post-comment{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:none;padding:5px 14px;border-radius:var(--radius);cursor:pointer;font-size:12px;font-weight:600;display:flex;align-items:center;gap:5px}
@@ -552,13 +576,31 @@ export class MergeRequestPanel {
       </div>
     </div>
 
+    <!-- Comment resize handle -->
+    <div id="comment-resize"></div>
+
     <!-- Comment panel -->
     <div id="comment-panel">
       <div id="comment-panel-header">
-        <span>💬 Post Comment</span>
+        <div id="comment-header-left">
+          <span>💬 Post Comment</span>
+          <div id="comment-tabs">
+            <button class="comment-tab active" id="tab-write">Write</button>
+            <button class="comment-tab" id="tab-preview">Preview</button>
+          </div>
+          <div id="comment-toolbar">
+            <button class="md-btn" data-md="bold" title="Bold"><strong>B</strong></button>
+            <button class="md-btn" data-md="italic" title="Italic"><em>I</em></button>
+            <button class="md-btn" data-md="code" title="Inline code">&lt;&gt;</button>
+            <button class="md-btn" data-md="codeblock" title="Code block">&#x60;&#x60;&#x60;</button>
+            <button class="md-btn" data-md="list" title="Bulleted list">&bull;&mdash;</button>
+            <button class="md-btn" data-md="link" title="Link">&#128279;</button>
+          </div>
+        </div>
         <span id="comment-status"></span>
       </div>
-      <textarea id="comment-textarea" rows="2" placeholder="Leave a comment on this merge request..."></textarea>
+      <textarea id="comment-textarea" rows="5" placeholder="Leave a comment on this merge request... (Markdown supported, Ctrl+Enter to post)"></textarea>
+      <div id="comment-preview" class="ai-content"></div>
       <div id="comment-footer">
         <button id="btn-post-comment">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 2.75a.25.25 0 0 1 .25-.25h12.5a.25.25 0 0 1 .25.25v8.5a.25.25 0 0 1-.25.25h-6.5a.75.75 0 0 0-.53.22L4.5 14.44v-2.19a.75.75 0 0 0-.75-.75H1.75a.25.25 0 0 1-.25-.25Zm.25-1.75C.784 1 0 1.784 0 2.75v8.5C0 12.216.784 13 1.75 13H3v2.25a.75.75 0 0 0 1.28.53l2.69-2.78H14.25c.966 0 1.75-.784 1.75-1.75v-8.5C16 1.784 15.216 1 14.25 1Z"/></svg>
@@ -751,7 +793,8 @@ export class MergeRequestPanel {
   btnCopyToComment?.addEventListener('click', () => {
     if (!aiBuffer) { return; }
     commentTextarea.value = aiBuffer;
-    commentTextarea.focus();
+    showCommentWrite();
+    commentAutoGrow();
     commentTextarea.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   btnMerge?.addEventListener('click', () => {
@@ -775,6 +818,107 @@ export class MergeRequestPanel {
       vscode.postMessage({ type: 'postComment', body });
     }
   });
+
+  // ─── Comment editor: tabs, auto-grow, toolbar, resize ────────────────────
+  const commentPreview = document.getElementById('comment-preview');
+  const tabWrite       = document.getElementById('tab-write');
+  const tabPreview     = document.getElementById('tab-preview');
+  let commentManualH = 0; // set by drag handle; acts as height floor for auto-grow
+
+  function commentMaxH() { return Math.floor(window.innerHeight * 0.6); }
+
+  function commentAutoGrow() {
+    if (!commentTextarea) { return; }
+    commentTextarea.style.height = 'auto';
+    const h = Math.min(commentMaxH(), Math.max(commentManualH, commentTextarea.scrollHeight + 2, 100));
+    commentTextarea.style.height = h + 'px';
+  }
+
+  function showCommentWrite() {
+    tabWrite.classList.add('active');
+    tabPreview.classList.remove('active');
+    commentPreview.style.display = 'none';
+    commentTextarea.style.display = '';
+    commentTextarea.focus();
+  }
+
+  function showCommentPreview() {
+    tabPreview.classList.add('active');
+    tabWrite.classList.remove('active');
+    const md = commentTextarea.value.trim();
+    commentPreview.innerHTML = md ? renderMarkdown(md) : '<span class="preview-empty">Nothing to preview</span>';
+    commentPreview.style.height = commentTextarea.getBoundingClientRect().height + 'px';
+    commentTextarea.style.display = 'none';
+    commentPreview.style.display = 'block';
+  }
+
+  tabWrite?.addEventListener('click', showCommentWrite);
+  tabPreview?.addEventListener('click', showCommentPreview);
+  commentTextarea?.addEventListener('input', commentAutoGrow);
+  commentAutoGrow();
+
+  // Toolbar: wrap the current selection in markdown syntax
+  document.querySelectorAll('.md-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      showCommentWrite();
+      const ta = commentTextarea;
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      const sel = ta.value.slice(s, e);
+      const kind = btn.getAttribute('data-md');
+      let insert, selStart, selEnd;
+      if (kind === 'list') {
+        const body = (sel || 'list item').split('\n').map(function(l) { return '- ' + l; }).join('\n');
+        insert = body; selStart = s; selEnd = s + body.length;
+      } else if (kind === 'link') {
+        const label = sel || 'link text';
+        insert = '[' + label + '](url)';
+        selStart = s + label.length + 3; selEnd = selStart + 3;
+      } else {
+        const wrap = { bold: '**', italic: '*', code: '\x60' }[kind];
+        const before = kind === 'codeblock' ? '\x60\x60\x60\n' : wrap;
+        const after  = kind === 'codeblock' ? '\n\x60\x60\x60' : wrap;
+        const body = sel || (kind === 'bold' ? 'bold text' : kind === 'italic' ? 'italic text' : 'code');
+        insert = before + body + after;
+        selStart = s + before.length; selEnd = selStart + body.length;
+      }
+      ta.setRangeText(insert, s, e);
+      ta.setSelectionRange(selStart, selEnd);
+      ta.focus();
+      commentAutoGrow();
+    });
+  });
+
+  // Comment editor drag-resize (mirrors AI panel resize)
+  (function() {
+    const handle = document.getElementById('comment-resize');
+    const minH = 60;
+    let dragging = false, startY = 0, startH = 0;
+    handle?.addEventListener('mousedown', function(e) {
+      dragging = true;
+      startY = e.clientY;
+      const visible = commentPreview.style.display === 'block' ? commentPreview : commentTextarea;
+      startH = visible.getBoundingClientRect().height;
+      handle.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'ns-resize';
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function(e) {
+      if (!dragging) { return; }
+      const delta = startY - e.clientY; // drag up = bigger
+      const newH = Math.min(commentMaxH(), Math.max(minH, startH + delta));
+      commentManualH = newH;
+      commentTextarea.style.height = newH + 'px';
+      commentPreview.style.height = newH + 'px';
+    });
+    document.addEventListener('mouseup', function() {
+      if (!dragging) { return; }
+      dragging = false;
+      handle.classList.remove('dragging');
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    });
+  })();
 
   function showInitError(msg) {
     document.body.innerHTML =
@@ -1418,7 +1562,59 @@ export class MergeRequestPanel {
     document.getElementById('ai-streaming').style.display = 'none';
     const contentEl = document.getElementById('ai-content');
     contentEl.style.display = 'block';
-    contentEl.innerHTML = '<p style="color:#f85149"><strong>Analysis failed:</strong> ' + esc(error) + '</p>';
+
+    const isMissingKey = error && (
+      error.includes('No AI Model or API Key configured') ||
+      error.includes('No AI Language Model available') ||
+      error.includes('API key')
+    );
+
+    const isHighDemandOrLimit = error && (
+      error.includes('503') ||
+      error.includes('UNAVAILABLE') ||
+      error.includes('high demand') ||
+      error.includes('429') ||
+      error.includes('RESOURCE_EXHAUSTED')
+    );
+
+    if (isMissingKey) {
+      contentEl.innerHTML =
+        '<div style="background:rgba(234,179,8,0.1);border:1px solid rgba(234,179,8,0.3);border-radius:6px;padding:16px;margin:8px 0;">' +
+          '<div style="font-weight:600;color:#eab308;margin-bottom:6px;display:flex;align-items:center;gap:6px;">' +
+            '<span>⚡ Setup AI Model for Antigravity</span>' +
+          '</div>' +
+          '<p style="margin:0 0 12px 0;font-size:12px;color:var(--vscode-foreground);line-height:1.5;">' +
+            'Untuk menggunakan analisis AI di Antigravity, masukkan <strong>Gemini API Key</strong> (Gratis dari Google AI Studio) atau OpenAI Key.' +
+          '</p>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+            '<button onclick="vscode.postMessage({type:\'setGeminiApiKey\'})" style="padding:6px 14px;font-size:12px;font-weight:500;border-radius:4px;background:#2563eb;color:#fff;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">' +
+              '🔑 Set Gemini API Key (Free)' +
+            '</button>' +
+            '<button onclick="vscode.postMessage({type:\'openExternalUrl\',url:\'https://aistudio.google.com/app/apikey\'})" style="padding:6px 14px;font-size:12px;border-radius:4px;background:rgba(255,255,255,0.08);color:var(--vscode-textLink-foreground);border:1px solid rgba(255,255,255,0.2);cursor:pointer;">' +
+              '🌐 Get Free Key (Google AI Studio)' +
+            '</button>' +
+            '<button onclick="vscode.postMessage({type:\'setOpenaiApiKey\'})" style="padding:6px 14px;font-size:12px;border-radius:4px;background:rgba(255,255,255,0.08);color:var(--vscode-foreground);border:1px solid rgba(255,255,255,0.2);cursor:pointer;">' +
+              'Set OpenAI Key' +
+            '</button>' +
+          '</div>' +
+        '</div>';
+    } else if (isHighDemandOrLimit) {
+      contentEl.innerHTML =
+        '<div style="background:rgba(234,179,8,0.1);border:1px solid rgba(234,179,8,0.3);border-radius:6px;padding:16px;margin:8px 0;">' +
+          '<div style="font-weight:600;color:#eab308;margin-bottom:6px;display:flex;align-items:center;gap:6px;">' +
+            '<span>⚠️ Server AI Sedang Mengalami Lonjakan Trafik</span>' +
+          '</div>' +
+          '<p style="margin:0 0 10px 0;font-size:12px;color:var(--vscode-foreground);line-height:1.5;">' +
+            'Model AI Google sedang sibuk (HTTP 503 / 429). Ekstensi telah dilengkapi auto-fallback ke model cadangan. Silakan coba klik tombol <strong>Retry</strong> di bawah untuk menganalisis ulang.' +
+          '</p>' +
+          '<div style="font-size:11px;font-family:var(--vscode-editor-font-family,monospace);color:var(--vscode-descriptionForeground);background:rgba(0,0,0,0.2);padding:6px 10px;border-radius:4px;word-break:break-word;">' +
+            esc(error) +
+          '</div>' +
+        '</div>';
+    } else {
+      contentEl.innerHTML = '<p style="color:#f85149"><strong>Analysis failed:</strong> ' + esc(error) + '</p>';
+    }
+
     btnAnalyze.disabled = false;
     btnAnalyze.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> Retry';
     btnCancel.style.display = 'none';
@@ -1439,6 +1635,8 @@ export class MergeRequestPanel {
       ' Post Comment';
     commentStatus.innerHTML = '<span style="color:#3fb950">✓ Comment posted!</span>';
     commentTextarea.value = '';
+    showCommentWrite();
+    commentAutoGrow();
     setTimeout(function() { commentStatus.textContent = ''; }, 3000);
   }
 
@@ -1511,6 +1709,9 @@ export class MergeRequestPanel {
     processed = processed.replace(/^### (.+)$/gm, '<h3>$1</h3>');
     processed = processed.replace(/^## (.+)$/gm,  '<h2>$1</h2>');
     processed = processed.replace(/^# (.+)$/gm,   '<h1>$1</h1>');
+
+    // Links (http/https only)
+    processed = processed.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
 
     // Bold & italic
     processed = processed.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');

@@ -87,6 +87,34 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.window.showInformationMessage('GitLab token saved. Loading assigned MRs...');
         await provider.load();
       }
+    }),
+
+    vscode.commands.registerCommand('gitmerge.setGeminiApiKey', async () => {
+      const key = await vscode.window.showInputBox({
+        prompt: 'Enter your Google Gemini API Key (Get free key from https://aistudio.google.com/app/apikey)',
+        placeHolder: 'AIzaSy...',
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: (v) => v.trim().length === 0 ? 'API Key cannot be empty' : undefined,
+      });
+      if (key) {
+        await context.secrets.store('gitmerge.geminiApiKey', key.trim());
+        vscode.window.showInformationMessage('Gemini API key saved! AI Code Analysis is ready in Antigravity.');
+      }
+    }),
+
+    vscode.commands.registerCommand('gitmerge.setOpenaiApiKey', async () => {
+      const key = await vscode.window.showInputBox({
+        prompt: 'Enter your OpenAI / OpenRouter / DeepSeek API Key',
+        placeHolder: 'sk-...',
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: (v) => v.trim().length === 0 ? 'API Key cannot be empty' : undefined,
+      });
+      if (key) {
+        await context.secrets.store('gitmerge.openaiApiKey', key.trim());
+        vscode.window.showInformationMessage('OpenAI / Custom API key saved!');
+      }
     })
   );
 

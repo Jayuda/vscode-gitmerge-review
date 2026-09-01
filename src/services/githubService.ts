@@ -52,28 +52,55 @@ interface GHFile {
   blob_url: string;
 }
 
+interface GHSearchResult {
+  total_count: number;
+  incomplete_results: boolean;
+  items: GHIssue[];
+}
+
 /**
  * Fetch all open PRs relevant to the authenticated user across ALL repositories.
- * Includes PRs that are assigned to the user, created by the user, or where
- * the user's review was requested. Branch info is omitted here; use
- * getGithubPRDetails() to enrich.
+ * Uses GitHub Search API with queries for review requests (direct & team), assignees, and authors.
+ * Branch info is omitted here; use getGithubPRDetails() to enrich.
  */
-export async function getAssignedGithubPRs(token: string): Promise<MergeRequest[]> {
-  const filters = ['assigned', 'created', 'review_requested'];
+export async function getAssignedGithubPRs(
+  token: string,
+  log?: import('vscode').OutputChannel
+): Promise<MergeRequest[]> {
   const headers = basicHeaders(token);
 
+  // Queries to cover all PRs relevant to the user:
+  // 1. review-requested:@me: PRs where user or user's team is requested for review
+  // 2. assignee:@me: PRs assigned to user
+  // 3. author:@me: PRs created by user
+  const queries = [
+    'is:pr is:open review-requested:@me',
+    'is:pr is:open assignee:@me',
+    'is:pr is:open author:@me',
+  ];
+
+  log?.appendLine(`[GitHub] Querying PRs via Search API: ${queries.join(', ')}`);
+
   const results = await Promise.allSettled(
-    filters.map((filter) =>
-      httpRequest(`${BASE}/issues?filter=${filter}&state=open&per_page=100`, { headers }) as Promise<GHIssue[]>
+    queries.map((q) =>
+      httpRequest(`${BASE}/search/issues?q=${encodeURIComponent(q)}&per_page=100`, { headers }) as Promise<GHSearchResult>
     )
   );
 
   const seen = new Set<number>();
   const merged: MergeRequest[] = [];
 
-  for (const result of results) {
-    if (result.status !== 'fulfilled') { continue; }
-    for (const issue of result.value) {
+  for (let i = 0; i < results.length; i++) {
+    const result = results[i];
+    const query = queries[i];
+    if (result.status !== 'fulfilled') {
+      log?.appendLine(`[GitHub] Search query "${query}" FAILED: ${result.reason}`);
+      continue;
+    }
+    const items = result.value?.items ?? [];
+    log?.appendLine(`[GitHub] Search query "${query}" returned ${items.length} PR(s)`);
+
+    for (const issue of items) {
       if (!issue.pull_request || seen.has(issue.id)) { continue; }
       seen.add(issue.id);
       // repository_url: "https://api.github.com/repos/owner/name"
@@ -86,8 +113,8 @@ export async function getAssignedGithubPRs(token: string): Promise<MergeRequest[
         number: issue.number,
         title: issue.title,
         description: issue.body ?? '',
-        author: issue.user.login,
-        authorAvatarUrl: issue.user.avatar_url,
+        author: issue.user?.login ?? '',
+        authorAvatarUrl: issue.user?.avatar_url ?? '',
         sourceBranch: '',   // filled in by getGithubPRDetails
         targetBranch: '',
         state: 'open' as const,
@@ -98,7 +125,7 @@ export async function getAssignedGithubPRs(token: string): Promise<MergeRequest[
         repoOwner: owner,
         repoName: repo,
         repoFullName: `${owner}/${repo}`,
-        labels: issue.labels.map((l) => l.name),
+        labels: (issue.labels ?? []).map((l) => l.name),
         reviewers: [],
         commentCount: 0,
         additions: 0,
@@ -125,14 +152,14 @@ export async function getGithubPRDetails(
   const url = `${BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}`;
   const pr = await httpRequest(url, { headers: basicHeaders(token) }) as GHPullRequest;
   return {
-    sourceBranch: pr.head.ref,
-    targetBranch: pr.base.ref,
+    sourceBranch: pr.head?.ref ?? '',
+    targetBranch: pr.base?.ref ?? '',
     additions: pr.additions ?? 0,
     deletions: pr.deletions ?? 0,
     changedFilesCount: pr.changed_files ?? 0,
     isDraft: pr.draft ?? false,
-    reviewers: pr.requested_reviewers.map((r) => r.login),
-    commentCount: pr.comments,
+    reviewers: (pr.requested_reviewers ?? []).map((r) => r.login),
+    commentCount: pr.comments ?? 0,
   };
 }
 
@@ -225,10 +252,10 @@ function mapPR(pr: GHPullRequest, owner: string, repo: string): MergeRequest {
     number: pr.number,
     title: pr.title,
     description: pr.body ?? '',
-    author: pr.user.login,
-    authorAvatarUrl: pr.user.avatar_url,
-    sourceBranch: pr.head.ref,
-    targetBranch: pr.base.ref,
+    author: pr.user?.login ?? '',
+    authorAvatarUrl: pr.user?.avatar_url ?? '',
+    sourceBranch: pr.head?.ref ?? '',
+    targetBranch: pr.base?.ref ?? '',
     state: pr.state === 'open' ? 'open' : pr.state === 'merged' ? 'merged' : 'closed',
     url: pr.html_url,
     createdAt: pr.created_at,
@@ -237,9 +264,9 @@ function mapPR(pr: GHPullRequest, owner: string, repo: string): MergeRequest {
     repoOwner: owner,
     repoName: repo,
     repoFullName: `${owner}/${repo}`,
-    labels: pr.labels.map((l) => l.name),
-    reviewers: pr.requested_reviewers.map((r) => r.login),
-    commentCount: pr.comments,
+    labels: (pr.labels ?? []).map((l) => l.name),
+    reviewers: (pr.requested_reviewers ?? []).map((r) => r.login),
+    commentCount: pr.comments ?? 0,
     additions: pr.additions ?? 0,
     deletions: pr.deletions ?? 0,
     changedFilesCount: pr.changed_files ?? 0,

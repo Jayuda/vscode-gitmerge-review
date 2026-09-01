@@ -140,8 +140,11 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
     if (!this.githubHasToken) { return; }
     try {
       const token = await this.context.secrets.get('gitmerge.githubToken') as string;
-      this.githubMRs = await getAssignedGithubPRs(token);
+      outputChannel.appendLine(`[GitHub] Loading PRs...`);
+      this.githubMRs = await getAssignedGithubPRs(token, outputChannel);
+      outputChannel.appendLine(`[GitHub] Loaded ${this.githubMRs.length} PR(s) total`);
     } catch (err) {
+      outputChannel.appendLine(`[GitHub] ERROR: ${String(err)}`);
       vscode.window.showErrorMessage(`GitMerge GitHub: ${String(err)}`);
       this.githubMRs = [];
     } finally {
