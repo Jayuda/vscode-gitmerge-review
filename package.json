@@ -114,12 +114,12 @@
         },
         {
           "command": "gitmerge.mergeSelected",
-          "when": "view == mergeRequestExplorer && viewItem == mergeRequest",
+          "when": "view == mergeRequestExplorer && viewItem =~ /^(mergeRequest|repoGroup)$/",
           "group": "2_bulk@1"
         },
         {
           "command": "gitmerge.closeSelected",
-          "when": "view == mergeRequestExplorer && viewItem == mergeRequest",
+          "when": "view == mergeRequestExplorer && viewItem =~ /^(mergeRequest|repoGroup)$/",
           "group": "2_bulk@2"
         },
         {

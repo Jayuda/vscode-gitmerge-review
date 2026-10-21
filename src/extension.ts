@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
-import { MergeRequestProvider, MergeRequestNode, outputChannel } from './providers/mergeRequestProvider';
+import { MergeRequestProvider, MergeRequestNode, RepoGroupNode, outputChannel } from './providers/mergeRequestProvider';
 import { MergeRequestPanel } from './panels/mergeRequestPanel';
 import { MergeRequest } from './models/types';
 import { mergeMergeRequest, closeMergeRequest } from './services/mrActions';
 import { watchWorkspaceRepos } from './utils/workspaceRepos';
+import { resolveSelection, uniqueMergeRequests } from './utils/selection';
 
 export function activate(context: vscode.ExtensionContext): void {
   const ext = vscode.extensions.getExtension('gitmerge.gitmerge-review');
@@ -13,7 +14,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const provider = new MergeRequestProvider(context);
 
   // ─── TreeView ─────────────────────────────────────────────────────────────
-  const treeView = vscode.window.createTreeView('mergeRequestExplorer', {
+  const treeView = vscode.window.createTreeView<vscode.TreeItem>('mergeRequestExplorer', {
     treeDataProvider: provider,
     showCollapseAll: true,
     canSelectMany: true,
@@ -32,8 +33,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand(
       'gitmerge.mergeSelected',
-      (node: MergeRequestNode, selected?: MergeRequestNode[]) =>
-        runBulkAction(context, provider, node, selected, {
+      (node?: vscode.TreeItem, selected?: vscode.TreeItem[]) =>
+        runBulkAction(provider, collectSelectedMRs(treeView, node, selected), {
           confirmVerb: 'Merge',
           progressLabel: 'Merging',
           pastLabel: 'Merged',
@@ -43,8 +44,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand(
       'gitmerge.closeSelected',
-      (node: MergeRequestNode, selected?: MergeRequestNode[]) =>
-        runBulkAction(context, provider, node, selected, {
+      (node?: vscode.TreeItem, selected?: vscode.TreeItem[]) =>
+        runBulkAction(provider, collectSelectedMRs(treeView, node, selected), {
           confirmVerb: 'Close/Reject',
           progressLabel: 'Closing',
           pastLabel: 'Closed',
@@ -136,34 +137,46 @@ interface BulkActionOptions {
   run: (mr: MergeRequest) => Promise<void>;
 }
 
+/**
+ * Turn whatever the user right-clicked / selected into a de-duplicated list of MRs.
+ * Repo group nodes expand to all MRs they contain.
+ */
+function collectSelectedMRs(
+  treeView: vscode.TreeView<vscode.TreeItem>,
+  node: vscode.TreeItem | undefined,
+  selected: vscode.TreeItem[] | undefined
+): MergeRequest[] {
+  const keyOf = (item: vscode.TreeItem) => item.id ?? String(item.label ?? '');
+  const items = resolveSelection(node, selected, treeView.selection, keyOf);
+  const groups = items.map((item): MergeRequest[] => {
+    if (item instanceof MergeRequestNode) { return [item.mr]; }
+    if (item instanceof RepoGroupNode) { return item.mrs; }
+    return [];
+  });
+  const mrs = uniqueMergeRequests(groups);
+  outputChannel.appendLine(
+    `[GitMerge] Bulk selection: ${items.length} item(s) → ${mrs.length} MR(s) ` +
+    `(arg=${selected?.length ?? 0}, view=${treeView.selection.length})`
+  );
+  return mrs;
+}
+
 async function runBulkAction(
-  context: vscode.ExtensionContext,
   provider: MergeRequestProvider,
-  node: MergeRequestNode,
-  selected: MergeRequestNode[] | undefined,
+  mrs: MergeRequest[],
   options: BulkActionOptions
 ): Promise<void> {
-  const nodes = (selected && selected.length > 0 ? selected : [node])
-    .filter((n): n is MergeRequestNode => n instanceof MergeRequestNode);
-
-  // De-dupe by MR id in case the same node appears more than once in the selection.
-  const seen = new Set<number>();
-  const mrs = nodes
-    .map((n) => n.mr)
-    .filter((mr) => {
-      if (seen.has(mr.id)) { return false; }
-      seen.add(mr.id);
-      return true;
-    });
-
-  if (mrs.length === 0) { return; }
+  if (mrs.length === 0) {
+    vscode.window.showInformationMessage('No merge requests selected.');
+    return;
+  }
 
   const confirmMessage = mrs.length === 1
     ? `${options.confirmVerb} "${mrs[0].title}"?`
     : `${options.confirmVerb} ${mrs.length} merge requests?`;
   const confirm = await vscode.window.showWarningMessage(
     confirmMessage,
-    { modal: true },
+    { modal: true, detail: mrs.map((mr) => `• ${mr.repoFullName} ${mr.provider === 'gitlab' ? '!' : '#'}${mr.number} — ${mr.title}`).join('\n') },
     options.confirmVerb
   );
   if (confirm !== options.confirmVerb) { return; }

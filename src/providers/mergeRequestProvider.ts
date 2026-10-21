@@ -5,6 +5,7 @@ import { getAssignedGitlabMRs } from '../services/gitlabService';
 import { formatRelativeTime } from '../utils/timeUtils';
 import { isMrInRepoSet } from '../utils/repoMatching';
 import { getWorkspaceRepoPaths } from '../utils/workspaceRepos';
+import { mrKey } from '../utils/selection';
 
 export const outputChannel = vscode.window.createOutputChannel('GitMerge');
 
@@ -25,6 +26,7 @@ export class ProviderNode extends vscode.TreeItem {
         ? vscode.TreeItemCollapsibleState.Expanded
         : vscode.TreeItemCollapsibleState.Collapsed
     );
+    this.id = `provider:${provider}`;
     this.contextValue = `provider-${provider}`;
     this.iconPath = new vscode.ThemeIcon(
       provider === 'github' ? 'github' : 'git-branch'
@@ -50,6 +52,7 @@ export class RepoGroupNode extends vscode.TreeItem {
     public readonly mrs: MergeRequest[]
   ) {
     super(repoFullName, vscode.TreeItemCollapsibleState.Expanded);
+    this.id = `repo:${provider}:${repoFullName}`;
     this.contextValue = 'repoGroup';
     this.iconPath = new vscode.ThemeIcon('repo');
     this.description = mrs.length === 1 ? '1 open' : `${mrs.length} open`;
@@ -68,6 +71,8 @@ export class RepoNode extends vscode.TreeItem {
 export class MergeRequestNode extends vscode.TreeItem {
   constructor(public readonly mr: MergeRequest) {
     super(mr.title, vscode.TreeItemCollapsibleState.None);
+    // Stable id: lets VS Code keep the (multi-)selection when the tree refreshes.
+    this.id = `mr:${mrKey(mr)}`;
     this.contextValue = 'mergeRequest';
     const num = mr.provider === 'gitlab' ? `!${mr.number}` : `#${mr.number}`;
     const age = mr.createdAt ? formatRelativeTime(mr.createdAt) : '';
@@ -132,12 +137,17 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
     const onlyWorkspace = vscode.workspace
       .getConfiguration('gitmerge')
       .get<boolean>('onlyWorkspaceRepos', true);
+    let next: ReadonlySet<string> | undefined;
     try {
-      this.workspaceRepos = onlyWorkspace ? await getWorkspaceRepoPaths(outputChannel) : undefined;
+      next = onlyWorkspace ? await getWorkspaceRepoPaths(outputChannel) : undefined;
     } catch (err) {
       outputChannel.appendLine(`[Workspace] ERROR detecting repos: ${String(err)}`);
-      this.workspaceRepos = new Set();
+      next = new Set();
     }
+    // Skip re-rendering when nothing changed — every refresh rebuilds the tree
+    // and can drop the user's selection / close an open context menu.
+    if (sameRepoSet(this.workspaceRepos, next)) { return; }
+    this.workspaceRepos = next;
     this._onDidChangeTreeData.fire();
   }
 
@@ -150,15 +160,19 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
     this.githubHasToken = !!(await this.context.secrets.get('gitmerge.githubToken'));
     this.gitlabHasToken = !!(await this.context.secrets.get('gitmerge.gitlabToken'));
 
-    this.githubLoading = this.githubHasToken;
-    this.gitlabLoading = this.gitlabHasToken;
-    this._onDidChangeTreeData.fire();
+    // Only show the "Loading..." placeholder on the first load. On refresh keep the
+    // current items visible so selection and right-click menus aren't wiped out.
+    this.githubLoading = this.githubHasToken && this.githubMRs.length === 0;
+    this.gitlabLoading = this.gitlabHasToken && this.gitlabMRs.length === 0;
+    if (this.githubLoading || this.gitlabLoading) { this._onDidChangeTreeData.fire(); }
 
     await Promise.allSettled([
       this.reloadWorkspaceRepos(),
       this._loadGithub(),
       this._loadGitlab(),
     ]);
+    // Loaders fire their own refresh; without any token nothing else would.
+    if (!this.githubHasToken && !this.gitlabHasToken) { this._onDidChangeTreeData.fire(); }
   }
 
   private async _loadGithub(): Promise<void> {
@@ -255,6 +269,13 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function sameRepoSet(a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): boolean {
+  if (a === undefined || b === undefined) { return a === b; }
+  if (a.size !== b.size) { return false; }
+  for (const v of a) { if (!b.has(v)) { return false; } }
+  return true;
+}
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
