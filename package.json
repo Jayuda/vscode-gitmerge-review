@@ -158,6 +158,11 @@
           "default": false,
           "description": "Also show merged/closed requests in the sidebar"
         },
+        "gitmerge.onlyWorkspaceRepos": {
+          "type": "boolean",
+          "default": true,
+          "description": "Only show merge requests for Git repositories opened in the current IDE window (matched by git remote). Disable to show merge requests from all repositories."
+        },
         "gitmerge.aiModel": {
           "type": "string",
           "default": "auto",
@@ -176,10 +181,11 @@
             "claude-code",
             "claude-code:sonnet",
             "claude-code:opus",
-            "claude-code:haiku"
+            "claude-code:haiku",
+            "antigravity"
           ],
           "enumDescriptions": [
-            "Auto (Automatically use latest recommended Gemini model with multi-model fallback)",
+            "Auto (API key if set → IDE Language Model → signed-in Antigravity CLI / Claude Code)",
             "Gemini 3.5 Flash-Lite (Google Gemini 3.5 Flash Lite — Ultra-fast, high throughput)",
             "Gemini 3.5 Flash (Google Gemini 3.5 Flash — Fast & intelligent)",
             "Gemini 3.5 Pro (Google Gemini 3.5 Pro — Deep reasoning & code review)",
@@ -193,14 +199,20 @@
             "Claude Code CLI (default CLI model)",
             "Claude Code CLI — Sonnet",
             "Claude Code CLI — Opus",
-            "Claude Code CLI — Haiku"
+            "Claude Code CLI — Haiku",
+            "Antigravity CLI (agy) — uses your Antigravity IDE sign-in, default model"
           ],
-          "description": "AI model to use for code analysis. Supports Google Gemini API (Free), Language Model API, or Claude Code CLI."
+          "description": "AI model to use for code analysis. 'auto' uses an API key if set, otherwise the IDE Language Model, otherwise a signed-in local agent (Antigravity CLI / Claude Code) detected automatically."
         },
         "gitmerge.claudeCodePath": {
           "type": "string",
           "default": "claude",
-          "description": "Path to the Claude Code CLI executable (change if 'claude' is not on PATH)"
+          "description": "Path to the Claude Code CLI executable. 'claude' is auto-detected in PATH, ~/.local/bin, Homebrew, and the Claude Code IDE extension's bundled binary."
+        },
+        "gitmerge.antigravityCliPath": {
+          "type": "string",
+          "default": "agy",
+          "description": "Path to the Antigravity CLI executable. 'agy' is auto-detected in PATH, ~/.local/bin, and Homebrew."
         },
         "gitmerge.openaiBaseUrl": {
           "type": "string",
@@ -243,6 +255,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test out/test/",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {

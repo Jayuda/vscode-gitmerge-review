@@ -3,6 +3,8 @@ import { MergeRequest, Provider } from '../models/types';
 import { getAssignedGithubPRs } from '../services/githubService';
 import { getAssignedGitlabMRs } from '../services/gitlabService';
 import { formatRelativeTime } from '../utils/timeUtils';
+import { isMrInRepoSet } from '../utils/repoMatching';
+import { getWorkspaceRepoPaths } from '../utils/workspaceRepos';
 
 export const outputChannel = vscode.window.createOutputChannel('GitMerge');
 
@@ -116,10 +118,32 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
   private githubHasToken = false;
   private gitlabHasToken = false;
 
+  /** Repo paths opened in this window; undefined = filter disabled. */
+  private workspaceRepos: ReadonlySet<string> | undefined;
+
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   refresh(): void {
     this._onDidChangeTreeData.fire();
+  }
+
+  /** Re-detect repos opened in this IDE window and re-filter without refetching from the API. */
+  async reloadWorkspaceRepos(): Promise<void> {
+    const onlyWorkspace = vscode.workspace
+      .getConfiguration('gitmerge')
+      .get<boolean>('onlyWorkspaceRepos', true);
+    try {
+      this.workspaceRepos = onlyWorkspace ? await getWorkspaceRepoPaths(outputChannel) : undefined;
+    } catch (err) {
+      outputChannel.appendLine(`[Workspace] ERROR detecting repos: ${String(err)}`);
+      this.workspaceRepos = new Set();
+    }
+    this._onDidChangeTreeData.fire();
+  }
+
+  private visible(mrs: MergeRequest[]): MergeRequest[] {
+    const repos = this.workspaceRepos;
+    return repos ? mrs.filter((mr) => isMrInRepoSet(mr, repos)) : mrs;
   }
 
   async load(): Promise<void> {
@@ -131,6 +155,7 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
     this._onDidChangeTreeData.fire();
 
     await Promise.allSettled([
+      this.reloadWorkspaceRepos(),
       this._loadGithub(),
       this._loadGitlab(),
     ]);
@@ -188,8 +213,11 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
         ];
       }
       const nodes: TreeNode[] = [];
-      nodes.push(new ProviderNode('github', this.githubHasToken, this.githubLoading, this.githubMRs.length));
-      nodes.push(new ProviderNode('gitlab', this.gitlabHasToken, this.gitlabLoading, this.gitlabMRs.length));
+      if (this.workspaceRepos && this.workspaceRepos.size === 0) {
+        nodes.push(new StatusNode('No Git repository with a remote is open in this window', 'warning'));
+      }
+      nodes.push(new ProviderNode('github', this.githubHasToken, this.githubLoading, this.visible(this.githubMRs).length));
+      nodes.push(new ProviderNode('gitlab', this.gitlabHasToken, this.gitlabLoading, this.visible(this.gitlabMRs).length));
       return nodes;
     }
 
@@ -199,9 +227,12 @@ export class MergeRequestProvider implements vscode.TreeDataProvider<TreeNode> {
       if (element.loading) {
         return [new StatusNode('Loading...', 'loading~spin')];
       }
-      const mrs = element.provider === 'github' ? this.githubMRs : this.gitlabMRs;
+      const mrs = this.visible(element.provider === 'github' ? this.githubMRs : this.gitlabMRs);
       if (mrs.length === 0) {
-        return [new StatusNode('No open merge requests', 'check')];
+        const msg = this.workspaceRepos
+          ? 'No open merge requests for repos in this window'
+          : 'No open merge requests';
+        return [new StatusNode(msg, 'check')];
       }
       // Group by repo
       const repoMap = new Map<string, MergeRequest[]>();

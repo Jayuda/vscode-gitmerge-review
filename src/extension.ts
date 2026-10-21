@@ -3,6 +3,7 @@ import { MergeRequestProvider, MergeRequestNode, outputChannel } from './provide
 import { MergeRequestPanel } from './panels/mergeRequestPanel';
 import { MergeRequest } from './models/types';
 import { mergeMergeRequest, closeMergeRequest } from './services/mrActions';
+import { watchWorkspaceRepos } from './utils/workspaceRepos';
 
 export function activate(context: vscode.ExtensionContext): void {
   const ext = vscode.extensions.getExtension('gitmerge.gitmerge-review');
@@ -120,6 +121,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // ─── Auto-refresh ─────────────────────────────────────────────────────────
   setupAutoRefresh(context, provider);
+  setupWorkspaceRepoWatch(context, provider);
 
   // ─── Initial load ─────────────────────────────────────────────────────────
   provider.load().then(() => {
@@ -228,6 +230,25 @@ function setupAutoRefresh(context: vscode.ExtensionContext, provider: MergeReque
     }),
     { dispose: () => { if (timer) { clearInterval(timer); } } }
   );
+}
+
+function setupWorkspaceRepoWatch(context: vscode.ExtensionContext, provider: MergeRequestProvider): void {
+  let debounce: NodeJS.Timeout | undefined;
+  const reload = () => {
+    if (debounce) { clearTimeout(debounce); }
+    debounce = setTimeout(() => { provider.reloadWorkspaceRepos(); }, 500);
+  };
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('gitmerge.onlyWorkspaceRepos')) { reload(); }
+    }),
+    { dispose: () => { if (debounce) { clearTimeout(debounce); } } }
+  );
+
+  watchWorkspaceRepos(reload)
+    .then((d) => context.subscriptions.push(d))
+    .catch((err) => outputChannel.appendLine(`[Workspace] Could not watch repos: ${String(err)}`));
 }
 
 async function promptForTokensIfNeeded(context: vscode.ExtensionContext): Promise<void> {
