@@ -92,8 +92,10 @@ function runClaudeCode(
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', '', '--no-session-persistence'];
   const model = modelSuffix(modelFamily);
   if (model) { args.push('--model', model); }
+  const effort = (vscode.workspace.getConfiguration('gitmerge').get<string>('claudeCodeEffort') || '').trim();
+  if (effort) { args.push('--effort', effort); }
 
-  log(`[AI] Claude Code CLI: ${cli}${model ? ` (model ${model})` : ''}`);
+  log(`[AI] Claude Code CLI: ${cli}${model ? ` (model ${model})` : ''}${effort ? ` (effort ${effort})` : ''}`);
   return runStreamingCli({
     label: 'Claude Code CLI',
     cli,

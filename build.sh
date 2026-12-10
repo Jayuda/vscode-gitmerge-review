@@ -72,4 +72,21 @@ echo " Install locally in VS Code:"
 echo "   code --install-extension $OUTFILE"
 echo ""
 
-code --install-extension "$OUTFILE"
+# Install into whichever IDE CLI is available (VS Code or Antigravity IDE).
+IDE_CLI=""
+for candidate in code antigravity-ide \
+  "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" \
+  "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"; do
+  if command -v "$candidate" >/dev/null 2>&1 || [ -x "$candidate" ]; then
+    IDE_CLI="$candidate"
+    break
+  fi
+done
+
+if [ -n "$IDE_CLI" ]; then
+  echo "→ Installing with: $IDE_CLI"
+  "$IDE_CLI" --install-extension "$OUTFILE" --force
+  echo " ✓ Installed. Run 'Developer: Reload Window' in the IDE."
+else
+  echo " ⚠ No IDE CLI found. Install manually: Extensions → … → Install from VSIX"
+fi

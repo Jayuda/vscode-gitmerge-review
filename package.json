@@ -2,7 +2,7 @@
   "name": "gitmerge-review",
   "displayName": "GitMerge Review",
   "description": "Review GitHub Pull Requests and GitLab Merge Requests with side-by-side diff and AI analysis",
-  "version": "0.1.42",
+  "version": "0.2.0",
   "publisher": "vneu",
   "icon": "resources/icon.png",
   "engines": {
@@ -104,6 +104,16 @@
           "command": "gitmerge.configure",
           "when": "view == mergeRequestExplorer",
           "group": "navigation@2"
+        },
+        {
+          "command": "gitmerge.mergeSelected",
+          "when": "view == mergeRequestExplorer",
+          "group": "1_bulk@1"
+        },
+        {
+          "command": "gitmerge.closeSelected",
+          "when": "view == mergeRequestExplorer",
+          "group": "1_bulk@2"
         }
       ],
       "view/item/context": [
@@ -114,12 +124,12 @@
         },
         {
           "command": "gitmerge.mergeSelected",
-          "when": "view == mergeRequestExplorer && viewItem =~ /^(mergeRequest|repoGroup)$/",
+          "when": "view == mergeRequestExplorer",
           "group": "2_bulk@1"
         },
         {
           "command": "gitmerge.closeSelected",
-          "when": "view == mergeRequestExplorer && viewItem =~ /^(mergeRequest|repoGroup)$/",
+          "when": "view == mergeRequestExplorer",
           "group": "2_bulk@2"
         },
         {
@@ -182,6 +192,7 @@
             "claude-code:sonnet",
             "claude-code:opus",
             "claude-code:haiku",
+            "claude-code:fable",
             "antigravity"
           ],
           "enumDescriptions": [
@@ -200,6 +211,7 @@
             "Claude Code CLI — Sonnet",
             "Claude Code CLI — Opus",
             "Claude Code CLI — Haiku",
+            "Claude Code CLI — Fable 5.1 (effort via gitmerge.claudeCodeEffort)",
             "Antigravity CLI (agy) — uses your Antigravity IDE sign-in, default model"
           ],
           "description": "AI model to use for code analysis. 'auto' uses an API key if set, otherwise the IDE Language Model, otherwise a signed-in local agent (Antigravity CLI / Claude Code) detected automatically."
@@ -208,6 +220,27 @@
           "type": "string",
           "default": "claude",
           "description": "Path to the Claude Code CLI executable. 'claude' is auto-detected in PATH, ~/.local/bin, Homebrew, and the Claude Code IDE extension's bundled binary."
+        },
+        "gitmerge.claudeCodeEffort": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "enumDescriptions": [
+            "CLI default",
+            "Low — fastest, cheapest",
+            "Medium — balanced (recommended for code review)",
+            "High",
+            "Extra high",
+            "Max — slowest, most thorough"
+          ],
+          "description": "Reasoning effort passed to the Claude Code CLI (--effort) when gitmerge.aiModel is a claude-code model. Empty uses the CLI default."
         },
         "gitmerge.antigravityCliPath": {
           "type": "string",
