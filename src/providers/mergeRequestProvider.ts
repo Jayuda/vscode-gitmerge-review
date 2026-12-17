@@ -70,15 +70,16 @@ export class RepoNode extends vscode.TreeItem {
 
 export class MergeRequestNode extends vscode.TreeItem {
   constructor(public readonly mr: MergeRequest) {
-    super(mr.title, vscode.TreeItemCollapsibleState.None);
+    const num = mr.provider === 'gitlab' ? `!${mr.number}` : `#${mr.number}`;
+    // Number goes first in the label so it stays visible even when a long title gets truncated.
+    super(`${num} ${mr.title}`, vscode.TreeItemCollapsibleState.None);
     // Stable id: lets VS Code keep the (multi-)selection when the tree refreshes.
     this.id = `mr:${mrKey(mr)}`;
     this.contextValue = 'mergeRequest';
-    const num = mr.provider === 'gitlab' ? `!${mr.number}` : `#${mr.number}`;
     const age = mr.createdAt ? formatRelativeTime(mr.createdAt) : '';
-    this.description = age ? `${num} · ${age}` : num;
+    this.description = age;
     this.tooltip = new vscode.MarkdownString(
-      `**${mr.title}**\n\n` +
+      `**${num} ${mr.title}**\n\n` +
       `By **${mr.author}** · ${formatDate(mr.updatedAt)}\n\n` +
       (mr.createdAt ? `Opened ${formatRelativeTime(mr.createdAt)} (${formatDate(mr.createdAt)})\n\n` : '') +
       (mr.sourceBranch ? `\`${mr.sourceBranch}\` → \`${mr.targetBranch}\`\n\n` : '') +

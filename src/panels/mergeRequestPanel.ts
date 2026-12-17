@@ -6,13 +6,16 @@ import { getGitlabMRChanges, postGitlabMRNote } from '../services/gitlabService'
 import { analyzeChanges } from '../services/aiService';
 import { mergeMergeRequest, closeMergeRequest } from '../services/mrActions';
 import { outputChannel } from '../providers/mergeRequestProvider';
+import { mrKey } from '../utils/selection';
 
 export class MergeRequestPanel {
-  public static currentPanel: MergeRequestPanel | undefined;
+  /** One review tab per MR, keyed by provider/repo/number. */
+  private static readonly _panels = new Map<string, MergeRequestPanel>();
   private static readonly viewType = 'gitmergeReview';
 
   private readonly _panel: vscode.WebviewPanel;
   private readonly _context: vscode.ExtensionContext;
+  private readonly _key: string;
   private _mr: MergeRequest;
   private _files: ChangedFile[] = [];
   private _disposables: vscode.Disposable[] = [];
@@ -20,13 +23,15 @@ export class MergeRequestPanel {
   private _updateSeq = 0;
 
   public static createOrShow(context: vscode.ExtensionContext, mr: MergeRequest): void {
-    const column = vscode.ViewColumn.One;
-
-    if (MergeRequestPanel.currentPanel) {
-      MergeRequestPanel.currentPanel._panel.reveal(column);
-      MergeRequestPanel.currentPanel._update(mr);
+    const key = mrKey(mr);
+    const existing = MergeRequestPanel._panels.get(key);
+    if (existing) {
+      // Already open: just bring its tab forward, keep its state (analysis etc.).
+      existing._panel.reveal(existing._panel.viewColumn);
       return;
     }
+
+    const column = vscode.ViewColumn.One;
 
     const panel = vscode.window.createWebviewPanel(
       MergeRequestPanel.viewType,
@@ -41,16 +46,18 @@ export class MergeRequestPanel {
       }
     );
 
-    MergeRequestPanel.currentPanel = new MergeRequestPanel(panel, context, mr);
+    MergeRequestPanel._panels.set(key, new MergeRequestPanel(panel, context, mr, key));
   }
 
   private constructor(
     panel: vscode.WebviewPanel,
     context: vscode.ExtensionContext,
-    mr: MergeRequest
+    mr: MergeRequest,
+    key: string
   ) {
     this._panel = panel;
     this._context = context;
+    this._key = key;
     this._mr = mr;
 
     this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
@@ -257,7 +264,9 @@ export class MergeRequestPanel {
 
   dispose(): void {
     this._cancelSource?.cancel();
-    MergeRequestPanel.currentPanel = undefined;
+    if (MergeRequestPanel._panels.get(this._key) === this) {
+      MergeRequestPanel._panels.delete(this._key);
+    }
     this._panel.dispose();
     for (const d of this._disposables) { d.dispose(); }
     this._disposables = [];
