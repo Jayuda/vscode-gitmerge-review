@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { parseGitConfigRemoteUrls, parseRemotePath } from './repoMatching';
+import { parseGitConfigRemoteUrls, parseRemotePath, isMrInRepoSet, MrLocation } from './repoMatching';
 
 // Minimal subset of the built-in `vscode.git` extension API we rely on.
 interface GitRemote { fetchUrl?: string; pushUrl?: string }
@@ -91,6 +91,35 @@ export async function getWorkspaceRepoPaths(log?: vscode.OutputChannel): Promise
   );
   log?.appendLine(`[Workspace] Repos in this window: ${paths.size ? [...paths].join(', ') : '(none)'}`);
   return paths;
+}
+
+/**
+ * Find the local root folder (in this IDE window) of the repository an MR belongs to.
+ * Returns undefined when no opened repository has a matching remote.
+ */
+export async function findLocalRepoForMr(mr: MrLocation, log?: vscode.OutputChannel): Promise<string | undefined> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const candidates: { root: string; remotes: string[] }[] = [];
+
+  const api = await getGitApi();
+  for (const repo of api?.repositories ?? []) {
+    if (!belongsToWorkspace(repo.rootUri.fsPath, folders)) { continue; }
+    const remotes: string[] = [];
+    for (const r of repo.state.remotes) {
+      if (r.fetchUrl) { remotes.push(r.fetchUrl); }
+      if (r.pushUrl) { remotes.push(r.pushUrl); }
+    }
+    candidates.push({ root: repo.rootUri.fsPath, remotes });
+  }
+  for (const f of folders) {
+    candidates.push({ root: f.uri.fsPath, remotes: await readRemotesFromFolder(f.uri.fsPath, log) });
+  }
+
+  for (const c of candidates) {
+    const paths = new Set(c.remotes.map(parseRemotePath).filter((p): p is string => !!p));
+    if (isMrInRepoSet(mr, paths)) { return c.root; }
+  }
+  return undefined;
 }
 
 /** Fire `onChange` whenever the set of repositories in this window may have changed. */

@@ -5,6 +5,7 @@ import { getGithubPRFiles, getGithubPRDetails, postGithubPRComment } from '../se
 import { getGitlabMRChanges, postGitlabMRNote } from '../services/gitlabService';
 import { analyzeChanges } from '../services/aiService';
 import { mergeMergeRequest, closeMergeRequest } from '../services/mrActions';
+import { mergeAndRepair } from '../services/mergeAndRepair';
 import { outputChannel } from '../providers/mergeRequestProvider';
 import { mrKey } from '../utils/selection';
 
@@ -20,6 +21,8 @@ export class MergeRequestPanel {
   private _files: ChangedFile[] = [];
   private _disposables: vscode.Disposable[] = [];
   private _cancelSource?: vscode.CancellationTokenSource;
+  /** Last completed AI analysis (markdown), used by Merge & Fix/Repair. */
+  private _analysis = '';
   private _updateSeq = 0;
 
   public static createOrShow(context: vscode.ExtensionContext, mr: MergeRequest): void {
@@ -148,6 +151,9 @@ export class MergeRequestPanel {
       case 'merge':
         await this._mergeMR(message.commitMessage as string | undefined);
         break;
+      case 'mergeAndRepair':
+        await this._mergeAndRepair();
+        break;
       case 'reject':
         await this._rejectMR();
         break;
@@ -177,6 +183,8 @@ export class MergeRequestPanel {
     const token = this._cancelSource.token;
 
     this._panel.webview.postMessage({ type: 'analysisStart' });
+    this._analysis = '';
+    let buffer = '';
 
     try {
       await analyzeChanges(
@@ -184,9 +192,11 @@ export class MergeRequestPanel {
         this._mr,
         this._files,
         (chunk) => {
+          buffer += chunk;
           this._panel.webview.postMessage({ type: 'analysisChunk', chunk });
         },
         () => {
+          this._analysis = buffer;
           this._panel.webview.postMessage({ type: 'analysisDone' });
         },
         token
@@ -213,6 +223,34 @@ export class MergeRequestPanel {
     } catch (err) {
       this._panel.webview.postMessage({ type: 'actionDone', action: 'merge', success: false, error: String(err) });
       vscode.window.showErrorMessage(`Merge failed: ${String(err)}`);
+    }
+  }
+
+  private async _mergeAndRepair(): Promise<void> {
+    let step = '';
+    try {
+      const started = await mergeAndRepair(
+        this._context,
+        this._mr,
+        this._files,
+        this._analysis,
+        (s) => {
+          step = s;
+          this._panel.webview.postMessage({ type: 'actionStart', action: 'repair-' + s });
+        },
+        (m) => outputChannel.appendLine(m)
+      );
+      if (!started) { return; }
+      this._panel.webview.postMessage({ type: 'actionDone', action: 'repair', success: true });
+      vscode.window.showInformationMessage(`Merged & pulled "${this._mr.title}". Claude Code is fixing the issues in the terminal.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      outputChannel.appendLine(`[Repair] ERROR: ${msg}`);
+      if (step) {
+        // Merge succeeded if we got past it: keep merge disabled in that case.
+        this._panel.webview.postMessage({ type: 'actionDone', action: 'repair', success: false, merged: step !== 'merge', error: msg });
+      }
+      vscode.window.showErrorMessage(`Merge & Fix/Repair: ${msg}`);
     }
   }
 
@@ -429,6 +467,8 @@ export class MergeRequestPanel {
     .btn-action:disabled{opacity:.5;cursor:not-allowed}
     #btn-merge{background:#238636;color:#fff}
     #btn-merge:hover:not(:disabled){background:#2ea043}
+    #btn-merge-repair{background:#8957e5;color:#fff}
+    #btn-merge-repair:hover:not(:disabled){background:#a371f7}
     #btn-reject{background:transparent;color:var(--vscode-foreground);border:1px solid #da3633}
     #btn-reject:hover:not(:disabled){background:rgba(218,54,51,.12);color:#f85149}
     #btn-open{background:transparent;color:var(--vscode-textLink-foreground);border:1px solid var(--vscode-panel-border)}
@@ -488,6 +528,10 @@ export class MergeRequestPanel {
         <button class="btn-action" id="btn-merge">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218z"/></svg>
           Merge
+        </button>
+        <button class="btn-action" id="btn-merge-repair" title="Merge, git pull the target branch, then let Claude Code fix the issues from the AI analysis (run Analyze with AI first)">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M5.433 2.304A4.492 4.492 0 0 0 3.5 6c0 1.598.832 3.002 2.09 3.802.518.328.929.923.902 1.64v.008l-.164 3.337a.75.75 0 1 1-1.498-.073l.163-3.33c.002-.085-.05-.216-.207-.316A5.996 5.996 0 0 1 2 6a5.993 5.993 0 0 1 2.567-4.92 1.482 1.482 0 0 1 1.673-.04c.462.296.76.827.76 1.423v2.82c0 .082.041.16.11.206l.75.51a.25.25 0 0 0 .28 0l.75-.51A.249.249 0 0 0 9 5.282V2.463c0-.596.298-1.127.76-1.423a1.482 1.482 0 0 1 1.673.04A5.993 5.993 0 0 1 14 6a5.996 5.996 0 0 1-2.786 5.068c-.157.1-.209.23-.207.315l.163 3.33a.752.752 0 0 1-1.094.714.75.75 0 0 1-.404-.64l-.164-3.345c-.027-.717.384-1.312.902-1.64A4.495 4.495 0 0 0 12.5 6a4.492 4.492 0 0 0-1.933-3.696c-.024.017-.067.067-.067.159v2.82a1.75 1.75 0 0 1-.767 1.448l-.75.51a1.75 1.75 0 0 1-1.966 0l-.75-.51A1.75 1.75 0 0 1 5.5 5.282V2.463c0-.092-.043-.142-.067-.159z"/></svg>
+          MERGE &amp; FIX/REPAIR
         </button>
         <button class="btn-action" id="btn-reject">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/></svg>
@@ -653,7 +697,7 @@ export class MergeRequestPanel {
       case 'analysisDone':  onAnalysisDone();                 break;
       case 'analysisError': onAnalysisError(msg.error);       break;
       case 'actionStart':   onActionStart(msg.action);        break;
-      case 'actionDone':    onActionDone(msg.action, msg.success, msg.error); break;
+      case 'actionDone':    onActionDone(msg.action, msg.success, msg.error, msg.merged); break;
       case 'commentStart':  onCommentStart();                 break;
       case 'commentDone':   onCommentDone();                  break;
       case 'commentError':  onCommentError(msg.error);        break;
@@ -670,6 +714,7 @@ export class MergeRequestPanel {
   const btnCancel           = document.getElementById('btn-cancel');
   const btnCopyToComment    = document.getElementById('btn-copy-to-comment');
   const btnMerge         = document.getElementById('btn-merge');
+  const btnMergeRepair   = document.getElementById('btn-merge-repair');
   const btnReject        = document.getElementById('btn-reject');
   const btnOpen          = document.getElementById('btn-open');
   const actStatus        = document.getElementById('action-status');
@@ -808,6 +853,9 @@ export class MergeRequestPanel {
   });
   btnMerge?.addEventListener('click', () => {
     vscode.postMessage({ type: 'merge' });
+  });
+  btnMergeRepair?.addEventListener('click', () => {
+    vscode.postMessage({ type: 'mergeAndRepair' });
   });
   btnReject?.addEventListener('click', () => {
     vscode.postMessage({ type: 'reject' });
@@ -1658,22 +1706,44 @@ export class MergeRequestPanel {
   }
 
   // ─── Actions ─────────────────────────────────────────────────────────────
-  function onActionStart(action) {
-    btnMerge.disabled = true;
-    btnReject.disabled = true;
-    actStatus.innerHTML = '<span class="spinner"></span> ' +
-      (action === 'merge' ? 'Merging...' : 'Closing...');
+  var ACTION_LABELS = {
+    'merge': 'Merging...',
+    'reject': 'Closing...',
+    'repair-merge': 'Merging...',
+    'repair-pull': 'Merged. Pulling...',
+    'repair-claude': 'Pulled. Starting Claude Code...'
+  };
+
+  function setActionButtonsDisabled(disabled) {
+    btnMerge.disabled = disabled;
+    btnMergeRepair.disabled = disabled;
+    btnReject.disabled = disabled;
   }
 
-  function onActionDone(action, success, error) {
-    btnMerge.disabled = false;
-    btnReject.disabled = false;
+  function onActionStart(action) {
+    setActionButtonsDisabled(true);
+    actStatus.innerHTML = '<span class="spinner"></span> ' + (ACTION_LABELS[action] || 'Working...');
+  }
+
+  function onActionDone(action, success, error, merged) {
+    setActionButtonsDisabled(false);
+    if (action === 'repair') {
+      if (success) {
+        actStatus.innerHTML = '<span style="color:#3fb950">Merged &amp; pulled. Claude Code is fixing (see terminal)</span>';
+        setActionButtonsDisabled(true);
+      } else if (merged) {
+        actStatus.innerHTML = '<span style="color:#d29922">Merged, but repair step failed (see notification)</span>';
+        setActionButtonsDisabled(true);
+      } else {
+        actStatus.innerHTML = '<span style="color:#f85149">Merge &amp; Fix failed</span>';
+      }
+      return;
+    }
     if (success) {
       actStatus.innerHTML = action === 'merge'
         ? '<span style="color:#3fb950">✓ Merged!</span>'
         : '<span style="color:#f85149">✓ Closed</span>';
-      btnMerge.disabled = true;
-      btnReject.disabled = true;
+      setActionButtonsDisabled(true);
     } else {
       actStatus.innerHTML = '<span style="color:#f85149">✗ Failed</span>';
     }
