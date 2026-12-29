@@ -1785,7 +1785,6 @@ export class MergeRequestPanel {
     processed = esc(processed);
 
     // Restore placeholders that were escaped
-    processed = processed.replace(/__CB_(\d+)__/g, function(_, i) { return codeBlocks[parseInt(i)]; });
     processed = processed.replace(/__IC_(\d+)__/g, function(_, i) { return inlineCodes[parseInt(i)]; });
 
     // Recommendation boxes
@@ -1827,12 +1826,18 @@ export class MergeRequestPanel {
     if (inUL) { rebuilt.push('</ul>'); }
     processed = rebuilt.join('\n');
 
+    // A heading or list directly followed by text: split, so the text keeps its line breaks
+    processed = processed.replace(/(<\/h[1-6]>|<\/ul>)\n(?!\n)/g, '$1\n\n');
+
     // Paragraphs
     processed = processed.split(/\n{2,}/).map(function(block) {
       if (!block.trim()) { return ''; }
-      if (/^<[huo1-9]/.test(block.trim())) { return block; }
+      if (/^(<[huo1-9]|__CB_\d+__$)/.test(block.trim())) { return block; }
       return '<p>' + block.replace(/\n/g, '<br>') + '</p>';
     }).join('\n');
+
+    // Restore code blocks last, so blank lines inside a snippet are not split into paragraphs
+    processed = processed.replace(/__CB_(\d+)__/g, function(_, i) { return codeBlocks[parseInt(i)]; });
 
     return processed;
   }

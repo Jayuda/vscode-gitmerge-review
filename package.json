@@ -211,7 +211,7 @@
             "Claude Code CLI — Sonnet",
             "Claude Code CLI — Opus",
             "Claude Code CLI — Haiku",
-            "Claude Code CLI — Fable 5.1 (effort via gitmerge.claudeCodeEffort)",
+            "Claude Code CLI — Fable 5.2 (effort via gitmerge.claudeCodeEffort)",
             "Antigravity CLI (agy) — uses your Antigravity IDE sign-in, default model"
           ],
           "description": "AI model to use for code analysis. 'auto' uses an API key if set, otherwise the IDE Language Model, otherwise a signed-in local agent (Antigravity CLI / Claude Code) detected automatically."
