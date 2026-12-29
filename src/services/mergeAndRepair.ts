@@ -10,6 +10,9 @@ import { augmentedPath } from './ai/cliResolver';
 import { findLocalRepoForMr } from '../utils/workspaceRepos';
 import { buildRepairPrompt, buildRepairKickoff, shQuote, psQuote } from '../utils/repairPrompt';
 
+/** Command of the Claude Code VS Code extension: (sessionId?, initialPrompt?) opens a chat tab. */
+const CLAUDE_CHAT_COMMAND = 'claude-vscode.editor.open';
+
 export type RepairStep = 'merge' | 'pull' | 'claude';
 
 function git(cwd: string, args: string[]): Promise<string> {
@@ -62,7 +65,7 @@ function claudeCommandLine(cli: string, promptDir: string, kickoff: string): str
  * MERGE & FIX/REPAIR:
  *  1. merge the MR through the provider API
  *  2. `git pull` the target branch in the matching local repository
- *  3. open an interactive Claude Code session that fixes the issues from the AI analysis
+ *  3. open a Claude Code chat tab (or, without the extension, a terminal session) that fixes the issues from the AI analysis
  *
  * All pre-conditions are checked before merging so a failed check never leaves a
  * half-done flow. Returns false when the user cancelled.
@@ -79,10 +82,12 @@ export async function mergeAndRepair(
   if (!analysis.trim()) {
     throw new Error('Run "Analyze with AI" first: Claude Code needs the analysis and recommendations to fix.');
   }
-  const cli = resolveClaudeCodePath();
-  if (!cli) {
+  // Prefer the Claude Code chat tab (VS Code extension); fall back to the CLI in a terminal.
+  const useChat = (await vscode.commands.getCommands(true)).includes(CLAUDE_CHAT_COMMAND);
+  const cli = useChat ? undefined : resolveClaudeCodePath();
+  if (!useChat && !cli) {
     throw new Error(
-      'Claude Code CLI not found. Install Claude Code and sign in, or set "gitmerge.claudeCodePath".'
+      'Claude Code not found. Install the Claude Code extension (or CLI) and sign in, or set "gitmerge.claudeCodePath".'
     );
   }
   const repoRoot = await findLocalRepoForMr(mr);
@@ -135,12 +140,20 @@ export async function mergeAndRepair(
   await fs.writeFile(promptFile, prompt, 'utf8');
   log(`[Repair] Prompt written to ${promptFile}`);
 
+  if (useChat) {
+    // Open a new Claude Code chat tab with the full repair prompt pre-filled.
+    const initialPrompt = `Working copy: ${repoRoot}\n\n${prompt}`;
+    await vscode.commands.executeCommand(CLAUDE_CHAT_COMMAND, undefined, initialPrompt);
+    log('[Repair] Opened Claude Code chat tab with the repair prompt');
+    return true;
+  }
+
   const terminal = vscode.window.createTerminal({
     name: `Claude Repair #${mr.number}`,
     cwd: repoRoot,
     env: { PATH: augmentedPath(process.env.PATH, os.homedir()) },
   });
   terminal.show();
-  terminal.sendText(claudeCommandLine(cli, dir, buildRepairKickoff(promptFile)));
+  terminal.sendText(claudeCommandLine(cli!, dir, buildRepairKickoff(promptFile)));
   return true;
 }

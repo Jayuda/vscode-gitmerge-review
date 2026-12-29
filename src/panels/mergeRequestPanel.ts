@@ -249,7 +249,7 @@ export class MergeRequestPanel {
       );
       if (!started) { return; }
       this._panel.webview.postMessage({ type: 'actionDone', action: 'repair', success: true });
-      vscode.window.showInformationMessage(`Merged & pulled "${this._mr.title}". Claude Code is fixing the issues in the terminal.`);
+      vscode.window.showInformationMessage(`Merged & pulled "${this._mr.title}". Claude Code is fixing the issues (see the Claude Code tab).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       outputChannel.appendLine(`[Repair] ERROR: ${msg}`);
@@ -1741,7 +1741,7 @@ export class MergeRequestPanel {
     setActionButtonsDisabled(false);
     if (action === 'repair') {
       if (success) {
-        actStatus.innerHTML = '<span style="color:#3fb950">Merged &amp; pulled. Claude Code is fixing (see terminal)</span>';
+        actStatus.innerHTML = '<span style="color:#3fb950">Merged &amp; pulled. Claude Code is fixing (see the Claude Code tab)</span>';
         setActionButtonsDisabled(true);
       } else if (merged) {
         actStatus.innerHTML = '<span style="color:#d29922">Merged, but repair step failed (see notification)</span>';
