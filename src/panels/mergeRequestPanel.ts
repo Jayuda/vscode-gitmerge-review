@@ -38,7 +38,7 @@ export class MergeRequestPanel {
 
     const panel = vscode.window.createWebviewPanel(
       MergeRequestPanel.viewType,
-      `MR: ${mr.title}`,
+      MergeRequestPanel._tabTitle(mr),
       column,
       {
         enableScripts: true,
@@ -50,6 +50,13 @@ export class MergeRequestPanel {
     );
 
     MergeRequestPanel._panels.set(key, new MergeRequestPanel(panel, context, mr, key));
+  }
+
+  /** Tab title: project name first so it's clear which repo the MR belongs to. */
+  private static _tabTitle(mr: MergeRequest): string {
+    const num = mr.provider === 'gitlab' ? `!${mr.iid}` : `#${mr.number}`;
+    const title = mr.title.length > 40 ? mr.title.slice(0, 40) + '…' : mr.title;
+    return `[${mr.repoName}] ${num} ${title}`;
   }
 
   private constructor(
@@ -76,7 +83,7 @@ export class MergeRequestPanel {
   private async _update(mr: MergeRequest): Promise<void> {
     const seq = ++this._updateSeq;
     this._mr = mr;
-    this._panel.title = `MR: ${mr.title.slice(0, 50)}`;
+    this._panel.title = MergeRequestPanel._tabTitle(mr);
     this._panel.webview.html = this._getLoadingHtml();
 
     outputChannel.appendLine(`[Panel] Opening MR #${mr.number} "${mr.title}" (${mr.provider})`);
@@ -343,6 +350,7 @@ export class MergeRequestPanel {
     .badge-open{background:#238636;color:#fff}
     .badge-merged{background:#8957e5;color:#fff}
     .badge-closed{background:#da3633;color:#fff}
+    .badge-project{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
     .badge-draft{background:#6e7681;color:#fff}
     .badge-github{background:#161b22;color:#fff;border:1px solid #30363d}
     .badge-gitlab{background:#fc6d26;color:#fff}
@@ -509,6 +517,7 @@ export class MergeRequestPanel {
   <div id="header">
     <div id="header-left">
       <div id="mr-title">
+        <span id="h-project" class="badge badge-project"></span>
         <span id="h-title">Loading...</span>
         <span id="h-state" class="badge"></span>
         <span id="h-draft" class="badge badge-draft" style="display:none">Draft</span>
@@ -996,6 +1005,9 @@ export class MergeRequestPanel {
   }
 
   function renderHeader(mr) {
+    const projEl = document.getElementById('h-project');
+    projEl.textContent = mr.repoFullName || mr.repoName;
+    projEl.title = 'Project: ' + (mr.repoFullName || mr.repoName);
     document.getElementById('h-title').textContent = mr.title;
 
     const stateEl = document.getElementById('h-state');
